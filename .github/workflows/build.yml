@@ -8,18 +8,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Préparer le projet (zip envoyé dans le dépôt)
+
+      - name: Préparer le projet
         run: |
-          if [ -f PelleSimulateur-projet.zip ]; then mkdir -p proj && unzip -q PelleSimulateur-projet.zip -d proj; else mkdir -p proj && cp -r . proj/ 2>/dev/null || true; fi
-          D=$(dirname "$(find proj -name settings.gradle | head -1)")
-          echo "D=$D" >> "$GITHUB_ENV"; echo "Projet : $D"; ls "$D"
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: android-actions/setup-android@v3
+          mkdir -p proj
+          if [ -f PelleSimulateur-projet.zip ]; then
+            unzip -q -o PelleSimulateur-projet.zip -d proj
+          else
+            echo "ERREUR : PelleSimulateur-projet.zip est introuvable à la racine du dépôt"
+            ls -la
+            exit 1
+          fi
+          S=$(find proj -name settings.gradle | head -1)
+          if [ -z "$S" ]; then echo "ERREUR : settings.gradle introuvable dans le zip"; find proj | head -50; exit 1; fi
+          D=$(dirname "$S")
+          echo "D=$D" >> "$GITHUB_ENV"
+          echo "Projet : $D"; ls -la "$D"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer les composants Android
+        run: |
+          # Le SDK Android est déjà préinstallé sur ubuntu-latest (ANDROID_HOME)
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "platforms;android-34" "build-tools;34.0.0"
+
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
+        with:
+          gradle-version: '8.7'
+
       - name: Compiler
         run: gradle -p "$D" assembleDebug --no-daemon --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: PelleSimulateur-apk
